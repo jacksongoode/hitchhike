@@ -1,0 +1,37 @@
+{
+  "name": "hitchhike",
+  "version": "0.1.0-alpha.0",
+  "description": "Send bytes of any length to a browser through Web Push",
+  "keywords": [
+    "web-push",
+    "push",
+    "service-worker",
+    "pwa"
+  ],
+  "license": "MIT",
+  "author": "Jackson Goode",
+  "type": "module",
+  "exports": {
+    "./send": "./send.js",
+    "./receive": "./receive.js",
+    "./relay": "./relay.js",
+    "./bytes": "./bytes.js"
+  },
+  "files": [
+    "send.js",
+    "receive.js",
+    "relay.js",
+    "bytes.js"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "test": "node --test test.js"
+  },
+  "devDependencies": {
+    "http_ece": "1.2.0"
+  },
+  "publishConfig": {
+    "access": "public",
+    "tag": "alpha"
+  }
+}
