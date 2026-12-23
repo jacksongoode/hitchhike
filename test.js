@@ -49,3 +49,11 @@ test('bytes survive the trip', async () => {
   await remove(id)
   assert.equal((await received()).length, 0)
 })
+
+test('invalid parts are rejected', async () => {
+  // part 3 of 3, 0 of 0, and one cut short
+  for (const end of [[3, 3], [0, 0], [0]]) {
+    await assert.rejects(receive(new Uint8Array([1, 1, 7, ...end])), /invalid part/)
+  }
+  assert.equal(store.size, 0)
+})

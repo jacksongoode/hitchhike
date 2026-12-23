@@ -63,7 +63,7 @@ Each push carries one part:
 [version][id length][id][part][count][bytes]
 ```
 
-Every field but `id` and `bytes` is one byte. The parts of a message share its `id`. `part` counts from 0 to `count - 1`, and the receiver joins them in that order, whatever order they arrive in.
+Every field but `id` and `bytes` is one byte. The parts of a message share its `id`. `part` counts from 0 to `count - 1`, and the receiver joins them in that order, whatever order they arrive in. It rejects any other `part`.
 
 Messages have no order between them. If yours need one, put it in the `id`, such as the time sent.
 

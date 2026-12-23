@@ -17,6 +17,7 @@ export async function receive(data) {
   if (bytes[0] !== VERSION) throw new Error(`unknown version ${bytes[0]}`)
   const id = bytes.subarray(2, 2 + bytes[1])
   const [part, count] = bytes.subarray(2 + id.length, 4 + id.length)
+  if (!(part < count)) throw new Error(`invalid part ${part} of ${count}`) // or cut short
   const prefix = `/part/${b64(id)}/${count}/`
 
   const cache = await open()
