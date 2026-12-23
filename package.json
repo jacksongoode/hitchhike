@@ -1,6 +1,6 @@
 {
   "name": "hitchhike",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "description": "Send messages to a browser through Web Push, even ones too big for a single push",
   "keywords": [
     "web-push",
