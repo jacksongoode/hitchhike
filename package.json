@@ -10,6 +10,12 @@
   ],
   "license": "MIT",
   "author": "Jackson Goode",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jacksongoode/hitchhike.git"
+  },
+  "homepage": "https://github.com/jacksongoode/hitchhike#readme",
+  "bugs": "https://github.com/jacksongoode/hitchhike/issues",
   "type": "module",
   "exports": {
     "./send": "./send.js",
