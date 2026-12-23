@@ -79,7 +79,6 @@ Messages have no order between them. If yours need one, put it in the `id`, such
 **Android.** Chrome, Samsung Internet, Edge and Opera push through Google's FCM, which needs Google Play Services. Firefox also relies on FCM, through Mozilla's push service.
 
 - Chrome drops push data that isn't UTF-8. hitchhike sends 7-bit text, so this is handled.
-- Google allows 240 pushes a minute and 5,000 an hour to one device.
 - Firefox through FCM fits less per push (about 2.7 KB), so full-size parts may be rejected. Untested.
 - Without Google Play Services, IronFox and Fennec F-Droid push through UnifiedPush and a distributor app such as ntfy. Add a self-hosted distributor's host to `relay.js`.
 
@@ -88,7 +87,8 @@ Messages have no order between them. If yours need one, put it in the `id`, such
 ## Limits
 
 - About 3.4 KB per part, and 255 parts per message.
-- Delivery isn't guaranteed, and a message missing a part never completes. Apple and Google each kept three pushes for an offline phone in testing; more is untested.
+- Google allows 240 pushes a minute and 5,000 an hour to one device: about 14 KB/s, but only 17 MB an hour. Apple doesn't publish its limits.
+- Delivery isn't guaranteed, and a message missing a part never completes. Push services may hold only a few pushes for an offline browser, and drop them before their TTL ends ([RFC 8030](https://www.rfc-editor.org/rfc/rfc8030#section-5.2)).
 - An address holds the receiver's VAPID signing key. Share it only with trusted senders.
 
 ## License
