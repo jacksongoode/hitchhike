@@ -1,6 +1,6 @@
 # hitchhike
 
-Send bytes of any length to a browser through Web Push. They're split across as many pushes as they need, encrypted for the receiving browser, and joined again in its service worker. The push service holds them while the browser is offline, so nothing is stored on your side.
+Send bytes of any length to a browser through Web Push. Each message is split into parts, one per push, encrypted for the receiving browser, and joined again in its service worker. The push service holds them while the browser is offline, so nothing is stored on your side.
 
 Alpha: the API and message format may change.
 
@@ -19,7 +19,7 @@ const keys = await createKeys()
 const address = { ...keys, ...(await subscribe(keys)) }
 ```
 
-A sender:
+A sender, with an optional `id` (8 random bytes by default):
 
 ```js
 import { send } from 'hitchhike/send'
@@ -55,9 +55,21 @@ import { forward } from 'hitchhike/relay'
 export default { fetch: (req) => forward(req) }
 ```
 
+## Format
+
+Each push carries one part:
+
+```
+[version][id length][id][part][count][bytes]
+```
+
+Every field but `id` and `bytes` is one byte. The parts of a message share its `id`. `part` counts from 0 to `count - 1`, and the receiver joins them in that order, whatever order they arrive in.
+
+Messages have no order between them. If yours need one, put it in the `id`, such as the time sent.
+
 ## Platforms
 
-**iOS and iPadOS 16.4+.** Push works only in a site added to the Home Screen, from Safari or, since 16.4, Chrome, Edge or Firefox, which all run on WebKit. Not in a browser tab.
+**iOS and iPadOS 16.4+.** Push works only in a site added to the Home Screen, from Safari, Chrome, Edge or Firefox, not in a browser tab.
 
 - Ask for notification permission from a tap inside the Home Screen app.
 - Show a notification for every push, or iOS revokes the permission.
@@ -75,8 +87,8 @@ export default { fetch: (req) => forward(req) }
 
 ## Limits
 
-- About 3.4 KB per push.
-- Order and delivery aren't guaranteed, and a message missing a part never completes. Apple and Google each kept three pushes for an offline phone in testing; more is untested.
+- About 3.4 KB per part, and 255 parts per message.
+- Delivery isn't guaranteed, and a message missing a part never completes. Apple and Google each kept three pushes for an offline phone in testing; more is untested.
 - An address holds the receiver's VAPID signing key. Share it only with trusted senders.
 
 ## License

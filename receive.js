@@ -1,5 +1,5 @@
-// The receiving end of send.js, for a service worker or a page. Each message is kept in a cache
-// until its id has every part, then the parts are joined into one, kept until removed. A message
+// The receiving end of send.js, for a service worker or a page. Parts are kept in a cache until
+// their message has every one, then joined in order into the message, kept until removed. A message
 // missing a part never completes.
 
 import { b64, unb64, concat, unpack7 } from './bytes.js'
@@ -9,17 +9,18 @@ const open = () => caches.open('hitchhike')
 const bytesOf = async (response) => new Uint8Array(await response.arrayBuffer())
 const paths = async (cache, prefix) => (await cache.keys()).filter((r) => new URL(r.url).pathname.startsWith(prefix))
 
-// File one message: a push event's data, or bytes that came some other way. Returns { id, done }.
+// File one part: a push event's data, or bytes that came some other way. Returns { id, done }, where
+// done means the message is whole.
 export async function receive(data) {
   if (!data) throw new Error('it arrived empty') // some push routes drop the payload
-  const message = data instanceof Uint8Array ? data : unpack7(data.text())
-  if (message[0] !== VERSION) throw new Error(`unknown version ${message[0]}`)
-  const id = message.subarray(2, 2 + message[1])
-  const [part, count] = message.subarray(2 + id.length, 4 + id.length)
+  const bytes = data instanceof Uint8Array ? data : unpack7(data.text())
+  if (bytes[0] !== VERSION) throw new Error(`unknown version ${bytes[0]}`)
+  const id = bytes.subarray(2, 2 + bytes[1])
+  const [part, count] = bytes.subarray(2 + id.length, 4 + id.length)
   const prefix = `/part/${b64(id)}/${count}/`
 
   const cache = await open()
-  await cache.put(prefix + part, new Response(message.subarray(4 + id.length)))
+  await cache.put(prefix + part, new Response(bytes.subarray(4 + id.length)))
   const parts = await paths(cache, prefix)
   if (parts.length < count) return { id, done: false }
 

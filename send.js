@@ -1,11 +1,11 @@
-// Send bytes of any length to a browser through Web Push, split across as many pushes as they need.
+// Send a message, bytes of any length, to a browser through Web Push, in as many parts as it needs.
 //
 // The receiver makes a VAPID key pair (createKeys), subscribes with it (subscribe), and hands out an
 // address: { endpoint, p256dh, auth, vpub, vd }. Anyone holding the address can send to it, signing
 // with the receiver's own key, so the relay that forwards pushes (relay.js) holds no secrets.
 //
-// Each push is one message, [version][id length][id][part][count][bytes], and receive.js joins them
-// again.
+// Each push carries one part, [version][id length][id][part][count][bytes]. part counts from 0, and
+// receive.js joins them in that order, whatever order they arrive in.
 // The push service holds pushes while the receiver is offline, so nothing is stored on our side.
 
 import { b64, unb64, encode, concat, pack7 } from './bytes.js'
@@ -16,11 +16,11 @@ const HEADER_BYTES = 4 // version, id length, part, count
 const MAX_COUNT = 255
 
 // Chrome hands push data to the service worker as UTF-8 text, so raw binary arrives as null
-// (https://issues.chromium.org/issues/333182458). Messages travel as 7-bit ASCII (pack7).
-const MAX_MESSAGE = Math.floor((MAX_PAYLOAD * 7) / 8)
+// (https://issues.chromium.org/issues/333182458). Parts travel as 7-bit ASCII (pack7).
+const MAX_PART = Math.floor((MAX_PAYLOAD * 7) / 8)
 
 // How many bytes fit in this many pushes, under an id this long.
-export const capacity = (pushes, idLength) => pushes * (MAX_MESSAGE - HEADER_BYTES - idLength)
+export const capacity = (pushes, idLength) => pushes * (MAX_PART - HEADER_BYTES - idLength)
 
 const P256_SIGNING = { name: 'ECDSA', namedCurve: 'P-256' }
 const P256_KEY_AGREEMENT = { name: 'ECDH', namedCurve: 'P-256' }
@@ -47,9 +47,9 @@ export async function subscribe({ vpub }, { fresh = false } = {}) {
   return { endpoint, p256dh: keys.p256dh, auth: keys.auth }
 }
 
-// Split bytes into messages under an id, which receive.js groups them by.
+// Split a message into parts under an id, which receive.js groups them by.
 export function split(bytes, id) {
-  const room = MAX_MESSAGE - HEADER_BYTES - id.length
+  const room = MAX_PART - HEADER_BYTES - id.length
   const count = Math.max(1, Math.ceil(bytes.length / room))
   if (count > MAX_COUNT || id.length > 255) throw new Error('too big to send')
   return Array.from({ length: count }, (_, part) =>
@@ -57,22 +57,22 @@ export function split(bytes, id) {
   )
 }
 
-// Send bytes to an address. Returns the push service's HTTP status: the first failure, or the last.
+// Send a message to an address. Returns the push service's HTTP status: the first failure, or the last.
 export async function send(to, bytes, { id = crypto.getRandomValues(new Uint8Array(8)), ...options } = {}) {
   let status
-  for (const message of split(bytes, id)) {
-    status = await push(to, message, options)
+  for (const part of split(bytes, id)) {
+    status = await push(to, part, options)
     if (status >= 300) break
   }
   return status
 }
 
-// Push one message. Browsers can't post to push services directly, so it goes through relay, the URL
+// Push one part. Browsers can't post to push services directly, so it goes through relay, the URL
 // of a relay.js. subject is the contact the push service sees: an https: or mailto: URL, by default
 // this page's origin. Returns the HTTP status, and throws if the address has no endpoint.
 export async function push(
   to,
-  message,
+  part,
   { relay, ttl = 86400, urgency = 'high', subject = globalThis.location?.origin } = {},
 ) {
   if (!relay || !subject) throw new Error('relay and subject are required')
@@ -87,7 +87,7 @@ export async function push(
       urgency,
       'content-encoding': 'aes128gcm',
     },
-    body: await encrypt(encode(pack7(message)), to),
+    body: await encrypt(encode(pack7(part)), to),
   })
   return res.status
 }
@@ -113,7 +113,7 @@ async function signJwt({ endpoint, vpub, vd }, subject) {
 async function encrypt(plaintext, { p256dh, auth }) {
   const receiverKey = unb64(p256dh)
 
-  // A one-off key pair for this message, agreed with the receiver's key.
+  // A one-off key pair for this push, agreed with the receiver's key.
   const senderKeys = await crypto.subtle.generateKey(P256_KEY_AGREEMENT, true, ['deriveBits'])
   const senderKey = new Uint8Array(await crypto.subtle.exportKey('raw', senderKeys.publicKey))
   const receiver = await crypto.subtle.importKey('raw', receiverKey, P256_KEY_AGREEMENT, false, [])
