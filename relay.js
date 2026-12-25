@@ -2,13 +2,15 @@
 // Browsers can't post to push services themselves, so they post here with the push endpoint in
 // x-endpoint. It forwards the push untouched and keeps nothing.
 
-// Only real push services, so the relay can't be used to post anywhere else.
-const PUSH_HOST = /(^|\.)(push\.apple\.com|googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com|ntfy\.sh)$/
+// Only real push services, so the relay can't be used to post anywhere else. hosts allows more, such
+// as a self-hosted UnifiedPush server.
+const PUSH_HOST =
+  /(^|\.)(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com|ntfy\.sh)$/
 const PUSH_HEADERS = ['authorization', 'ttl', 'urgency', 'content-encoding']
 
-export async function forward(req) {
+export async function forward(req, { hosts = [] } = {}) {
   const to = URL.parse(req.headers.get('x-endpoint') ?? '')
-  if (to?.protocol !== 'https:' || !PUSH_HOST.test(to.hostname)) {
+  if (to?.protocol !== 'https:' || !(PUSH_HOST.test(to.hostname) || hosts.includes(to.host))) {
     return new Response('bad endpoint', { status: 400 })
   }
 

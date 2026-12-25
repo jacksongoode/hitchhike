@@ -1,4 +1,4 @@
-// Send a message, bytes of any length, to a browser through Web Push, in as many parts as it needs.
+// Send a message to a browser through Web Push, in as many parts as it needs (up to 255).
 //
 // The receiver makes a VAPID key pair (createKeys), subscribes with it (subscribe), and hands out an
 // address: { endpoint, p256dh, auth, vpub, vd }. Anyone holding the address can send to it, signing
@@ -10,14 +10,15 @@
 
 import { b64, unb64, encode, concat, pack7 } from './bytes.js'
 
-const MAX_PAYLOAD = 3993 // 4096 minus encryption overhead
 export const VERSION = 1
 const HEADER_BYTES = 4 // version, id length, part, count
 const MAX_COUNT = 255
 
 // Chrome hands push data to the service worker as UTF-8 text, so raw binary arrives as null
 // (https://issues.chromium.org/issues/333182458). Parts travel as 7-bit ASCII (pack7).
-const MAX_PART = Math.floor((MAX_PAYLOAD * 7) / 8)
+const partSize = (push) => Math.floor(((push - 103) * 7) / 8) // encryption adds 103 bytes
+const MAX_PART = partSize(4096)
+const SMALL_PART = partSize(2744) // all that fits when Mozilla relays a push through Google, as base64
 
 // How many bytes fit in this many pushes, under an id this long.
 export const capacity = (pushes, idLength) => pushes * (MAX_PART - HEADER_BYTES - idLength)
@@ -33,11 +34,11 @@ export async function createKeys() {
 }
 
 // Subscribe this browser with keys from createKeys. Returns { endpoint, p256dh, auth }, which with
-// the keys makes its address. fresh drops a subscription left over from other keys.
+// the keys makes its address. A subscription left over from other keys is replaced; fresh replaces any.
 export async function subscribe({ vpub }, { fresh = false } = {}) {
   const { pushManager } = await navigator.serviceWorker.ready
   let subscription = await pushManager.getSubscription()
-  if (subscription && fresh) {
+  if (subscription && (fresh || b64(subscription.options.applicationServerKey) !== vpub)) {
     await subscription.unsubscribe()
     subscription = null
   }
@@ -48,8 +49,9 @@ export async function subscribe({ vpub }, { fresh = false } = {}) {
 }
 
 // Split a message into parts under an id, which receive.js groups them by.
-export function split(bytes, id) {
-  const room = MAX_PART - HEADER_BYTES - id.length
+export function split(bytes, id, size = MAX_PART) {
+  if (![bytes, id].every((b) => b instanceof Uint8Array)) throw new TypeError('bytes and id must be Uint8Arrays')
+  const room = size - HEADER_BYTES - id.length
   const count = Math.max(1, Math.ceil(bytes.length / room))
   if (count > MAX_COUNT || id.length > 255) throw new Error('too big to send')
   return Array.from({ length: count }, (_, part) =>
@@ -57,12 +59,16 @@ export function split(bytes, id) {
   )
 }
 
-// Send a message to an address. Returns the push service's HTTP status: the first failure, or the last.
+// Send a message to an address, in smaller parts if the push service finds them too large (413).
+// Returns its HTTP status: the first failure, or the last. To retry, send again with the same id.
 export async function send(to, bytes, { id = crypto.getRandomValues(new Uint8Array(8)), ...options } = {}) {
   let status
-  for (const part of split(bytes, id)) {
-    status = await push(to, part, options)
-    if (status >= 300) break
+  for (const size of [MAX_PART, SMALL_PART]) {
+    for (const part of split(bytes, id, size)) {
+      status = await push(to, part, options)
+      if (status >= 300) break
+    }
+    if (status !== 413) break
   }
   return status
 }
@@ -82,7 +88,7 @@ export async function push(
     method: 'POST',
     headers: {
       'x-endpoint': to.endpoint,
-      authorization: `vapid t=${await signJwt(to, subject)}, k=${to.vpub}`,
+      authorization: `vapid t=${await token(to, subject)}, k=${to.vpub}`,
       ttl: String(ttl), // the push service drops it after this many seconds
       urgency,
       'content-encoding': 'aes128gcm',
@@ -92,17 +98,26 @@ export async function push(
   return res.status
 }
 
-async function signJwt({ endpoint, vpub, vd }, subject) {
+// Tokens last 12 hours and are reused until their last. Apple allows a new one at most hourly.
+const tokens = new Map()
+
+function token({ endpoint, vpub, vd }, sub) {
+  const aud = new URL(endpoint).origin
+  const now = Math.floor(Date.now() / 1000)
+  const name = [vpub, vd, aud, sub].join(' ')
+  if (!(tokens.get(name)?.exp > now + 3600)) {
+    const exp = now + 12 * 3600
+    tokens.set(name, { exp, jwt: signJwt({ vpub, vd }, { aud, exp, sub }) })
+  }
+  return tokens.get(name).jwt
+}
+
+async function signJwt({ vpub, vd }, claims) {
   const raw = unb64(vpub) // 0x04, then 32 bytes of x, then 32 bytes of y
   const jwk = { kty: 'EC', crv: 'P-256', d: vd, x: b64(raw.slice(1, 33)), y: b64(raw.slice(33)) }
   const key = await crypto.subtle.importKey('jwk', jwk, P256_SIGNING, false, ['sign'])
 
   const header = { typ: 'JWT', alg: 'ES256' }
-  const claims = {
-    aud: new URL(endpoint).origin,
-    exp: Math.floor(Date.now() / 1000) + 12 * 3600,
-    sub: subject,
-  }
   const unsigned = `${b64(encode(JSON.stringify(header)))}.${b64(encode(JSON.stringify(claims)))}`
   const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, encode(unsigned))
   return `${unsigned}.${b64(signature)}`

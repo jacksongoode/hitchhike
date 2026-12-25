@@ -1,7 +1,7 @@
 {
   "name": "hitchhike",
   "version": "0.1.0-alpha.0",
-  "description": "Send bytes of any length to a browser through Web Push",
+  "description": "Send messages to a browser through Web Push, even ones too big for a single push",
   "keywords": [
     "web-push",
     "push",
